@@ -1,0 +1,6 @@
+# DeepSeek Harness bundle layer.
+# Installing this directory as a bundle adds the Host asset route and the
+# matching browser module; nothing in the Harness checkout is patched.
+- insert:
+    - id: iodine-skin
+      name: iodine-skin

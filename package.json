@@ -1,0 +1,61 @@
+{
+  "name": "iodine-skin",
+  "version": "0.6.0",
+  "description": "Iodine skin: four on-demand backdrop loops behind glass surfaces, tinted with the Ink, Youlin, Caomo and Frost palettes for DeepSeek Harness.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./plugin/index.js",
+    "./client": "./plugin/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "plugin/index.js",
+    "plugin/client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "PUBLISHING.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "icon": "./icon.svg",
+  "scripts": {
+    "test": "node test/route.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "skin",
+    "theme",
+    "video-wallpaper"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lodineD/dsh-skin-Iodine.git"
+  },
+  "homepage": "https://github.com/lodineD/dsh-skin-Iodine",
+  "bugs": {
+    "url": "https://github.com/lodineD/dsh-skin-Iodine/issues"
+  }
+}
