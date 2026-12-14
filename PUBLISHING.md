@@ -28,7 +28,7 @@ rename the package (and the ModuleLoader `id`, the patch row and the Host
 
 ## 3. Install in DSH
 
-- Plugin manager → 添加插件 → `iodine-skin` (or `iodine-skin@0.6.0`), or:
+- Plugin manager → 添加插件 → `iodine-skin` (or `iodine-skin@0.6.1`), or:
   `dsh plugin --profile desktop add iodine-skin`
 - Then open the flask button on the right edge of the sidebar account card.
 - The first video selection downloads that pack into
