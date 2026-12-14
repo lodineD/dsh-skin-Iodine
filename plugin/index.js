@@ -11,6 +11,7 @@
  */
 import { createReadStream } from 'node:fs'
 import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 
@@ -47,6 +48,104 @@ const MIME = Object.freeze({
   '.jpeg': 'image/jpeg',
   '.md': 'text/plain; charset=utf-8',
 })
+
+// Upstream loops are HEVC/H.265. Chromium ships without an HEVC decoder, so the
+// browser reports DEMUXER_ERROR_COULD_NOT_OPEN and the skin can only show the
+// poster. The Host therefore converts a loop to H.264 once, locally, when
+// ffmpeg is available. The converted file stays in the user's own cache and is
+// never uploaded or shared.
+const H264_NAME = 'loop.h264.mp4'
+const FFMPEG_CANDIDATES = Object.freeze([
+  process.env.IODINE_FFMPEG,
+  'ffmpeg',
+  process.env.LOCALAPPDATA
+    ? join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe')
+    : null,
+].filter(Boolean))
+
+const ffmpegState = { resolved: undefined, busy: new Map() }
+
+function runFfmpeg(binary, args) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    let child
+    try {
+      child = spawn(binary, args, { stdio: 'ignore', windowsHide: true })
+    } catch (error) {
+      rejectPromise(error)
+      return
+    }
+    child.once('error', rejectPromise)
+    child.once('exit', (code) => {
+      if (code === 0) resolvePromise()
+      else rejectPromise(new Error(`ffmpeg exited with ${code}`))
+    })
+  })
+}
+
+async function findFfmpeg() {
+  if (ffmpegState.resolved !== undefined) return ffmpegState.resolved
+  for (const candidate of FFMPEG_CANDIDATES) {
+    try {
+      await runFfmpeg(candidate, ['-version'])
+      ffmpegState.resolved = candidate
+      return candidate
+    } catch { /* try the next candidate */ }
+  }
+  ffmpegState.resolved = null
+  return null
+}
+
+/** Convert one cached loop to H.264; resolves to the derived path. */
+async function transcodeLoop(source, target) {
+  const binary = await findFfmpeg()
+  if (!binary) throw new Error('ffmpeg is not available on this machine')
+  const temporary = `${target}.part-${process.pid}-${Date.now()}.mp4`
+  try {
+    await runFfmpeg(binary, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', source,
+      '-an',
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '21',
+      '-pix_fmt', 'yuv420p',
+      '-movflags', '+faststart',
+      temporary,
+    ])
+    const info = await stat(temporary)
+    if (!info.isFile() || info.size === 0) throw new Error('ffmpeg produced an empty file')
+    await rename(temporary, target)
+    return target
+  } catch (error) {
+    try { await unlink(temporary) } catch { /* already gone */ }
+    throw error
+  }
+}
+
+/**
+ * Serve an H.264 derivative when possible: Chromium can always play H.264.
+ * Falls back to the original file (and therefore to the poster) when no
+ * converter is installed.
+ */
+async function playableFile(spec) {
+  if (spec.fileName !== 'loop.mp4') return spec.target
+  const derived = join(dirname(spec.target), H264_NAME)
+  try {
+    const [targetInfo, sourceInfo] = await Promise.all([stat(derived), stat(spec.target)])
+    if (targetInfo.size > 0 && targetInfo.mtimeMs >= sourceInfo.mtimeMs) return derived
+  } catch { /* not converted yet */ }
+
+  const key = `${spec.packId}/h264`
+  if (!ffmpegState.busy.has(key)) {
+    ffmpegState.busy.set(key, transcodeLoop(spec.target, derived).finally(() => ffmpegState.busy.delete(key)))
+  }
+  try {
+    return await ffmpegState.busy.get(key)
+  } catch (error) {
+    console.error('[iodine-skin] HEVC→H.264 conversion failed; serving the original', spec.packId, String(error))
+    return spec.target
+  }
+}
 
 function finish(res, status, headers = {}) {
   res.writeHead(status, {
@@ -208,9 +307,11 @@ async function serveAsset(req, res) {
     return
   }
 
+  const playable = await playableFile(spec)
+
   let info
   try {
-    info = await stat(spec.target)
+    info = await stat(playable)
   } catch {
     finish(res, 404)
     return
@@ -220,14 +321,14 @@ async function serveAsset(req, res) {
     return
   }
 
-  const extension = extname(spec.target).toLowerCase()
+  const extension = extname(playable).toLowerCase()
   const range = parseRange(req.headers?.range, info.size)
   if (range === 'invalid') {
     finish(res, 416, { 'content-range': `bytes */${info.size}`, 'accept-ranges': 'bytes' })
     return
   }
 
-  await streamFile(req, res, spec.target, spec.mime ?? MIME[extension] ?? 'application/octet-stream', info.size, range)
+  await streamFile(req, res, playable, spec.mime ?? MIME[extension] ?? 'application/octet-stream', info.size, range)
 }
 
 export function apply(ctx) {

@@ -39,7 +39,9 @@ dsh plugin --profile desktop add iodine-skin
 - 切换视频走同一条交叉淡化路径；四段连播按 Gemini → DeepSeek → Claude → Codex
   接力，段间 0.8 秒淡化。
 - 页面隐藏或系统启用「减少动态效果」时暂停；恢复后继续。
-- 视频来源是低码率循环素材，首次下载后会缓存在本地，后续不再联网。
+- 上游 loop.mp4 是 **HEVC/H.265**，Chromium 无法解码；Host 会在首次使用时用本机 `ffmpeg` 转成 **H.264**（`loop.h264.mp4`）再交给浏览器。转换只发生在本地缓存，不上传、不分发。
+- 如果本机没有 `ffmpeg`，视频会退回海报帧；安装 ffmpeg（`winget install Gyan.FFmpeg`）后重新选择该视频即可。
+- 视频来源是低码率循环素材，首次下载/转码后会缓存在本地，后续不再联网。
 
 ## 调节项
 

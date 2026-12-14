@@ -28,10 +28,13 @@ The four backdrop loops and their preview images come from
   trademarks of their respective companies. This project is an unofficial
   fan-made skin and is not affiliated with or endorsed by them.
 - **What this plugin does:** it asks the user's own Host process to fetch the
-  upstream file verbatim on first use and caches it locally. It does not modify
-  the media (no derivatives), does not bundle it, and does not sell it. All
-  rights and attribution remain with the upstream authors; users remain bound by
-  CC BY-NC-ND 4.0 (non-commercial, no redistribution of modified copies).
+  upstream file verbatim on first use and caches it locally. It does not bundle,
+  sell or redistribute the media. Because the upstream loops are HEVC/H.265 and
+  Chromium cannot decode them, the Host may convert the cached copy to H.264 with
+  the user's own ffmpeg; that converted file stays inside the user's private cache
+  and is never uploaded, shared or redistributed. All rights and attribution
+  remain with the upstream authors; users remain bound by CC BY-NC-ND 4.0
+  (non-commercial, no redistribution of modified copies).
 - If you are an upstream author and want a file removed from the catalog, open
   an issue on this project and the URL will be dropped.
 
