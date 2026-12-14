@@ -1010,7 +1010,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         host.append(button, panel)
 
         chipButtons = [...panel.querySelectorAll('.iodine-chip')]
-        sequenceBtn = panel.querySelector('.iodine-sequence[data-role="sequence"]')
+        sequenceBtn = panel.querySelector('button[data-role="sequence"]')
         const glassInput = panel.querySelector(`#${IDS.panel}-glass`)
         const brightnessInput = panel.querySelector(`#${IDS.panel}-brightness`)
         const blurInput = panel.querySelector(`#${IDS.panel}-blur`)

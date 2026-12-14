@@ -25,4 +25,6 @@ jobs:
           node --check plugin/index.js
           node --check plugin/client.js
       - name: Route and catalog tests
-        run: node test/route.test.mjs
+        run: |
+          node test/route.test.mjs
+          node test/playlist.test.mjs
