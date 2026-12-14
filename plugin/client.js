@@ -34,25 +34,25 @@ window.__ModuleLoader__.load({
       {
         id: 'gemini',
         label: { zh: 'Gemini 双剑', en: 'Gemini' },
-        src: '/iodine-skin/packs/gemini/loop.mp4',
+        src: '/iodine-skin/packs/gemini/loop.mp4?fmt=h264',
         poster: '/iodine-skin/packs/gemini/preview.jpg',
       },
       {
         id: 'deepseek',
         label: { zh: 'DeepSeek 弓手', en: 'DeepSeek' },
-        src: '/iodine-skin/packs/deepseek/loop.mp4',
+        src: '/iodine-skin/packs/deepseek/loop.mp4?fmt=h264',
         poster: '/iodine-skin/packs/deepseek/preview.jpg',
       },
       {
         id: 'claude',
         label: { zh: 'Claude 月下', en: 'Claude' },
-        src: '/iodine-skin/packs/claude/loop.mp4',
+        src: '/iodine-skin/packs/claude/loop.mp4?fmt=h264',
         poster: '/iodine-skin/packs/claude/preview.jpg',
       },
       {
         id: 'codex',
         label: { zh: 'Codex 塔罗', en: 'Codex' },
-        src: '/iodine-skin/packs/codex/loop.mp4',
+        src: '/iodine-skin/packs/codex/loop.mp4?fmt=h264',
         poster: '/iodine-skin/packs/codex/preview.jpg',
       },
     ])
@@ -635,6 +635,22 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         }
       }
 
+      /**
+       * Ask the Host to finish download + conversion before a media element
+       * touches the URL. Blocking here is safe; blocking inside the media stack
+       * while ffmpeg runs surfaces as PIPELINE_ERROR_READ.
+       */
+      const ensureReady = async (meta) => {
+        try {
+          const response = await fetch(meta.src, { method: 'HEAD', cache: 'no-store' })
+          return response.ok
+        } catch {
+          // No fetch (test DOM) or a transport failure: let the media element
+          // try the URL itself instead of blocking playback up front.
+          return true
+        }
+      }
+
       const waitReady = (el, timeout = 120000) => new Promise((resolve) => {
         if (el.readyState >= 2) {
           resolve(true)
@@ -771,6 +787,18 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         save()
         syncVideoChips()
         still.src = meta.poster
+        const prepared = await ensureReady(meta)
+        if (!prepared || disposed) {
+          state.video = previous
+          save()
+          syncVideoChips()
+          const fallback = VIDEOS.find((item) => item.id === previous) ?? VIDEOS[0]
+          if (still) still.src = fallback.poster
+          scene?.classList.add('is-fallback')
+          console.error('[iodine-skin] video switch failed', meta.id)
+          updateStatus()
+          return
+        }
         attachSource(next, meta)
         const ready = await waitReady(next)
         if (!ready || disposed) {
@@ -793,6 +821,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         window.clearTimeout(fadeTimer)
         next.classList.add('is-on')
         current?.classList.remove('is-on')
+        scene?.classList.remove('is-fallback')
         active = nextIndex
         visibleVideo = meta.id
         fadeTimer = window.setTimeout(() => {
@@ -838,7 +867,12 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
           el.setAttribute('muted', '')
           el.setAttribute('playsinline', '')
           el.setAttribute('aria-hidden', 'true')
-          el.addEventListener('playing', updateStatus)
+          el.addEventListener('playing', () => {
+            // Any successful playback means the poster fallback is no longer
+            // needed, even if an earlier read failed while ffmpeg was running.
+            if (el === activeLayer()) scene?.classList.remove('is-fallback')
+            updateStatus()
+          })
           el.addEventListener('pause', updateStatus)
           el.addEventListener('canplay', updateStatus)
           el.addEventListener('error', () => {
@@ -869,14 +903,22 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         ;(document.head || document.documentElement).appendChild(glassStyle)
 
         // Prime both layers with the selected clip; only the visible one plays.
+        // The Host is asked to finish download + conversion first, so the media
+        // element never reads a file that is still being written.
         active = 0
         visibleVideo = meta.id
-        for (const el of layers) attachSource(el, meta)
         layers[0].classList.add('is-on')
-        attachSource(layers[0], meta)
-        const primed = waitReady(layers[0])
-        void primed.then((ready) => {
-          if (!ready || disposed) {
+        void ensureReady(meta).then(async (prepared) => {
+          if (disposed) return
+          if (!prepared) {
+            scene?.classList.add('is-fallback')
+            updateStatus()
+            return
+          }
+          for (const el of layers) attachSource(el, meta)
+          const ready = await waitReady(layers[0])
+          if (disposed) return
+          if (!ready) {
             scene?.classList.add('is-fallback')
             updateStatus()
             return

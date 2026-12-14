@@ -242,7 +242,9 @@ function parseRange(header, size) {
 /** Stream one file range, resolving once the response has finished. */
 function streamFile(req, res, target, mime, size, range) {
   const headers = {
-    'cache-control': 'public, max-age=3600',
+    // A clip URL can change content (HEVC source → local H.264 copy), so media
+    // must never be served from a stale browser cache.
+    'cache-control': mime.startsWith('video/') ? 'no-store' : 'public, max-age=3600',
     'content-type': mime,
     'accept-ranges': 'bytes',
     'x-content-type-options': 'nosniff',

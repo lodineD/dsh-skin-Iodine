@@ -22,6 +22,7 @@ async function boot() {
   const srcOf = (video) => String(video.dataset.source || '')
     .replace('/iodine-skin/packs/', '')
     .replace('/loop.mp4', '')
+    .replace(/\?.*$/, '')
   const activeSrc = () => {
     const video = videos().find((item) => item.classList.contains('is-on'))
     return video ? srcOf(video) : ''
