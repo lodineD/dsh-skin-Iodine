@@ -114,6 +114,9 @@ async function transcodeLoop(source, target) {
     ])
     const info = await stat(temporary)
     if (!info.isFile() || info.size === 0) throw new Error('ffmpeg produced an empty file')
+    // Decode one frame from the result: a file that cannot be decoded is not
+    // worth caching, and the caller must keep the poster fallback instead.
+    await runFfmpeg(binary, ['-hide_banner', '-loglevel', 'error', '-i', temporary, '-frames:v', '1', '-f', 'null', '-'])
     await rename(temporary, target)
     return target
   } catch (error) {
@@ -288,6 +291,44 @@ async function serveAsset(req, res) {
     ? ''
     : pathname.slice(`${ROUTE}/`.length)
   const parts = suffix.split('/')
+
+  // Readiness of the whole library, so the browser can pre-download every clip
+  // and only report success once each one has a decodable H.264 copy.
+  if (suffix === 'packs/status') {
+    const binary = await findFfmpeg()
+    const packs = []
+    for (const packId of Object.keys(PACKS)) {
+      const source = join(CACHE_ROOT, packId, 'loop.mp4')
+      const playable = join(CACHE_ROOT, packId, H264_NAME)
+      const poster = join(CACHE_ROOT, packId, 'preview.jpg')
+      const present = async (file) => {
+        try {
+          const info = await stat(file)
+          return info.isFile() && info.size > 0
+        } catch {
+          return false
+        }
+      }
+      const [hasSource, ready, hasPoster] = await Promise.all([
+        present(source), present(playable), present(poster),
+      ])
+      packs.push({ id: packId, ready, hasSource, hasPoster })
+    }
+    const body = Buffer.from(JSON.stringify({
+      ffmpeg: binary !== null,
+      ready: packs.every((pack) => pack.ready),
+      packs,
+    }))
+    res.writeHead(200, {
+      'cache-control': 'no-store',
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': String(body.byteLength),
+      'x-content-type-options': 'nosniff',
+    })
+    res.end(req.method === 'HEAD' ? undefined : body)
+    return
+  }
+
   if (parts.length !== 3 || parts[0] !== 'packs') {
     finish(res, 404)
     return

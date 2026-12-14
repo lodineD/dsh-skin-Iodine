@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
       uiStyle: '__iodine-skin-ui-style__',
       button: '__iodine-skin-btn__',
       panel: '__iodine-skin-panel__',
+      prep: '__iodine-skin-prep__',
     })
 
     const STORAGE_KEY = 'iodine-skin:settings:v7'
@@ -119,6 +120,10 @@ window.__ModuleLoader__.load({
         resetNote: '默认：Gemini / Ink / 毛玻璃 56 / 亮度 112 / 柔焦 0 / 连播关',
         note: '视频保持原色；切换视频与循环都用双层交叉淡化，不闪黑。连播时四段按 Gemini → DeepSeek → Claude → Codex 顺序接力，每段结束前 0.8 秒淡化到下一段，再次回到第一段，画面不会突然跳切。首次选择某段视频会自动从上游下载到本地缓存，之后离线复用。调节即时生效并自动保存，页面隐藏时暂停。',
         statusSequence: '连播 {n}/{total}',
+        prepProgress: '正在准备视频',
+        prepReady: '安装完成 · 4 段视频已就绪',
+        prepFailed: '部分视频准备失败',
+        prepNoFfmpeg: '未找到 ffmpeg，无法转码视频',
         statusLoading: '画面载入中…',
         statusRunning: '背景运行中',
         statusPaused: '已暂停（页面隐藏或系统减少动态）',
@@ -143,6 +148,10 @@ window.__ModuleLoader__.load({
         resetNote: 'Defaults: Gemini / Ink / glass 56 / brightness 112 / focus 0 / playlist off',
         note: 'Videos keep their natural colours; switching and looping crossfade between two layers, so nothing flashes black. In playlist mode the four clips hand over in order — Gemini → DeepSeek → Claude → Codex, then back to Gemini — each boundary a 0.8 s crossfade, so no cut is ever abrupt. The first selection of a clip is downloaded once from upstream into the local cache; later launches work offline. Changes save automatically and pause while the page is hidden.',
         statusSequence: 'playlist {n}/{total}',
+        prepProgress: 'Preparing video',
+        prepReady: 'Ready · 4 clips available',
+        prepFailed: 'Some videos failed to prepare',
+        prepNoFfmpeg: 'ffmpeg not found; cannot convert videos',
         statusLoading: 'Scene loading…',
         statusRunning: 'Backdrop running',
         statusPaused: 'Paused (hidden page or reduced motion)',
@@ -440,6 +449,14 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
 #${IDS.panel} .iodine-status[data-state='paused'] .iodine-status-dot { background: #e0b98c; }
 #${IDS.panel} .iodine-status[data-state='error'] .iodine-status-dot { background: #ff7a9c; box-shadow: 0 0 8px rgba(255, 122, 156, .7); }
 #${IDS.panel} .iodine-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${IDS.prep} {
+  position: fixed; z-index: 6002; display: none; max-width: 260px;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--iodine-accent-line, rgba(185, 140, 255, .3));
+  background: rgba(14, 15, 18, .92); color: #eef1f0; font: 11px/1.4 -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
+#${IDS.prep}.show { display: block; }
 @media (prefers-reduced-motion: reduce) {
   #${IDS.button}, #${IDS.panel}, #${IDS.panel} * { transition: none !important; }
 }`;
@@ -462,6 +479,8 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
       let glassStyle = null
       let panel = null
       let button = null
+      let prepEl = null
+      let prepTimer = 0
       let panelOpen = false
       let previousFocus = null
       let placementObserver = null
@@ -929,6 +948,26 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
           button.style.bottom = '16px'
           button.style.top = 'auto'
         }
+        if (prepEl instanceof HTMLElement) {
+          const rect = button.getBoundingClientRect()
+          prepEl.style.left = `${Math.round(rect.left)}px`
+          prepEl.style.top = `${Math.round(rect.top - 32)}px`
+        }
+      }
+
+      const showPrep = (text, ms = 0) => {
+        if (!(prepEl instanceof HTMLElement)) return
+        prepEl.textContent = text
+        prepEl.classList.add('show')
+        window.clearTimeout(prepTimer)
+        schedulePlace()
+        if (ms > 0) {
+          prepTimer = window.setTimeout(() => {
+            prepEl?.classList.remove('show')
+            if (prepEl) prepEl.textContent = ''
+            schedulePlace()
+          }, ms)
+        }
       }
 
       const schedulePlace = () => {
@@ -978,6 +1017,11 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         button.setAttribute('aria-expanded', 'false')
         button.innerHTML = FLASK_ICON
 
+        prepEl = document.createElement('div')
+        prepEl.id = IDS.prep
+        prepEl.setAttribute('role', 'status')
+        prepEl.setAttribute('aria-live', 'polite')
+
         const videoChips = VIDEOS.map((item) => (
           `<button class="iodine-chip" type="button" data-video="${item.id}" aria-pressed="false"><img src="${item.poster}" alt="" loading="lazy" /><span class="iodine-chip-label">${copy.videoNames[item.id] ?? item.id}</span></button>`
         )).join('')
@@ -1007,7 +1051,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
           <p class="iodine-note">${copy.resetNote}<br>${copy.note}</p>`
 
         const host = document.body || document.documentElement
-        host.append(button, panel)
+        host.append(button, prepEl, panel)
 
         chipButtons = [...panel.querySelectorAll('.iodine-chip')]
         sequenceBtn = panel.querySelector('button[data-role="sequence"]')
@@ -1207,6 +1251,66 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         document.addEventListener('DOMContentLoaded', resolve, { once: true })
       })
 
+      /**
+       * Download and convert every clip once, then report completion. A HEAD
+       * request makes the Host fetch the upstream file and build its local
+       * H.264 copy without sending the body to the browser.
+       */
+      const prepareLibrary = async () => {
+        if (disposed) return
+        let status = null
+        try {
+          const response = await fetch('/iodine-skin/packs/status', { cache: 'no-store' })
+          if (response.ok) status = await response.json()
+        } catch { /* Host not reachable yet */ }
+        if (!status) return
+        if (status.ready) {
+          return
+        }
+        if (status.ffmpeg === false) {
+          showPrep(copy.prepNoFfmpeg, 10000)
+          return
+        }
+        const pending = status.packs.filter((pack) => !pack.ready)
+        const failed = []
+        for (let index = 0; index < pending.length; index += 1) {
+          if (disposed) return
+          const pack = pending[index]
+          showPrep(`${copy.prepProgress} ${index + 1}/${pending.length} · ${copy.videoNames[pack.id] ?? pack.id}`)
+          try {
+            const response = await fetch(`/iodine-skin/packs/${pack.id}/loop.mp4`, {
+              method: 'HEAD',
+              cache: 'no-store',
+            })
+            if (!response.ok) failed.push(pack.id)
+          } catch {
+            failed.push(pack.id)
+          }
+        }
+        if (disposed) return
+        if (failed.length > 0) {
+          showPrep(`${copy.prepFailed} (${failed.length})`, 10000)
+          return
+        }
+        showPrep(copy.prepReady, 5000)
+        // A clip that failed to decode before the conversion finished can be
+        // retried now that its H.264 copy exists.
+        if (scene?.classList.contains('is-fallback')) {
+          const el = activeLayer()
+          if (el) {
+            scene.classList.remove('is-fallback')
+            el.dataset.source = ''
+            attachSource(el, videoMeta())
+            void waitReady(el).then((ok) => {
+              if (!ok || disposed) return
+              el.classList.add('is-on')
+              syncPlayback()
+            })
+          }
+        }
+        updateStatus()
+      }
+
       const purge = () => {
         for (const id of [IDS.scene, IDS.glass, IDS.uiStyle, IDS.button, IDS.panel]) {
           try { document.getElementById(id)?.remove() } catch { /* ignore */ }
@@ -1221,6 +1325,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         copy = selectCopy()
         applyAccent()
         applyEnabled()
+        void prepareLibrary()
         statusTimer = window.setInterval(updateStatus, 500)
         on(document, 'visibilitychange', () => { syncPlayback(); updateStatus() })
         try {
@@ -1239,10 +1344,12 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         window.clearInterval(watchdog)
         window.clearTimeout(fadeTimer)
         window.clearTimeout(advanceTimer)
+        window.clearTimeout(prepTimer)
         statusTimer = 0
         watchdog = 0
         fadeTimer = 0
         advanceTimer = 0
+        prepTimer = 0
         cancelAnimationFrame(placementFrame)
         while (surfaceCleanups.length > 0) {
           try { surfaceCleanups.pop()() } catch { /* keep tearing down */ }
@@ -1260,6 +1367,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         scene?.remove()
         glassStyle?.remove()
         document.getElementById(IDS.button)?.remove()
+        document.getElementById(IDS.prep)?.remove()
         document.getElementById(IDS.panel)?.remove()
         document.getElementById(IDS.uiStyle)?.remove()
         const root = document.documentElement.style
@@ -1271,6 +1379,7 @@ html[data-ds-dark-theme] body #${IDS.scene} .iodine-scrim {
         glassStyle = null
         panel = null
         button = null
+        prepEl = null
       }
 
       return Object.freeze({ start, dispose, getState: () => ({ ...state }) })
